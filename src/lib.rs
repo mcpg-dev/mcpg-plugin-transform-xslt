@@ -235,15 +235,19 @@ fn apply_xslt(
         .map_err(|e| format!("xslt: stylesheet parse error: {}", e.message))?;
 
     // External stylesheet inclusion/import and document() fetches are denied —
-    // the plugin has no I/O. `from_document` re-parses included text via the
-    // supplied parser closure; the fetch closure returns empty so an
-    // unresolved reference surfaces as a transform error rather than I/O.
-    let mut ctxt = from_document(styledoc, None, parse_xml, |_| Ok(String::new()))
-        .map_err(|e| format!("xslt: stylesheet is not valid XSLT: {}", e.message))?;
+    // the plugin has no I/O, so an unresolved reference surfaces as a
+    // transform error.
+    let mut ctxt = from_document(styledoc, None, parse_xml, |_| {
+        Err(XrustError::new(
+            ErrorKind::NotImplemented,
+            "external fetch not permitted",
+        ))
+    })
+    .map_err(|e| format!("xslt: stylesheet is not valid XSLT: {}", e.message))?;
 
     let mut stctxt = StaticContextBuilder::new()
         .message(|_| Ok(()))
-        .fetcher(|_| {
+        .external(|_| {
             Err(XrustError::new(
                 ErrorKind::NotImplemented,
                 "external fetch not permitted",

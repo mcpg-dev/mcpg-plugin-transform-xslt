@@ -197,6 +197,23 @@ fn malformed_xslt_is_error() {
     ));
 }
 
+#[test]
+fn external_include_is_refused() {
+    let p = XsltTransform::new("{}");
+    let cfg = json!({
+        "stylesheet": r#"<xsl:stylesheet xmlns:xsl='http://www.w3.org/1999/XSL/Transform'>
+  <xsl:include href='http://127.0.0.1:9/other.xsl'/>
+  <xsl:template match='/a'><out/></xsl:template>
+</xsl:stylesheet>"#
+    });
+    match p.transform_result(&ctx(), &json!("<a/>"), &cfg) {
+        TransformResult::Error { message } => {
+            assert!(message.contains("not permitted"), "{message}")
+        }
+        other => panic!("expected Error, got {other:?}"),
+    }
+}
+
 /// A stylesheet that maps `<a>…</a>` to `<out><a>1</a><a>2</a></out>` so the
 /// xml_to_json projection sees repeated child tags (→ array).
 const TWO_A_TO_OUT: &str = r#"<xsl:stylesheet xmlns:xsl='http://www.w3.org/1999/XSL/Transform'>
