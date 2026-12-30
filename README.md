@@ -25,34 +25,23 @@ error.
 
 Unknown fields are rejected (`deny_unknown_fields`). An empty `stylesheet`,
 malformed source XML, or a stylesheet that is not a valid `xsl:stylesheet`
-returns an operator-visible error.
+returns an error. The error says which of them it is and does not quote the
+document.
 
 ## Examples
 
-Transform an XML string field on a tool result, replacing the value with the
-serialized output:
+Register the plugin for pipeline steps only:
 
 ```yaml
 plugins:
   - id: dev.mcpg.transform.xslt
     class: transform
     source: { oci: "oci://ghcr.io/mcpg-dev/plugins/transform-xslt:protocol-1" }
-    config:
-      phase: result
-      input: response.xml
-      stylesheet: |
-        <xsl:stylesheet xmlns:xsl='http://www.w3.org/1999/XSL/Transform'>
-          <xsl:template match='/a'><out><xsl:value-of select='b'/></out></xsl:template>
-        </xsl:stylesheet>
+    chain: false
 ```
 
-`{"response": {"xml": "<a><b>x</b></a>"}}` →
-`{"response": "<out>x</out>"}` is *not* produced — the plugin replaces the
-**whole** value with the serialized output string. Use a JSONata step after it
-if you need to re-nest the result.
-
-As a pipeline step (the `plugin_transform` bridge) reshaping the previous step's
-XML output into the next step's input:
+A pipeline `plugin_transform` step then reshapes the previous step's XML output
+into the next step's input:
 
 ```yaml
 - kind: plugin_transform
@@ -61,6 +50,12 @@ XML output into the next step's input:
     stylesheet: ${file://./stylesheets/normalize.xsl}
     input: steps.call.output.response.xml
 ```
+
+The output replaces the **whole** value, not the field that `input` selects.
+Use a JSONata step after it if you need to re-nest the result. For this reason
+do not use `phase: result` in the global chain: there the value is the complete
+tool result, and a client cannot read a tool result that is only the output of
+the stylesheet.
 
 ## Notes
 

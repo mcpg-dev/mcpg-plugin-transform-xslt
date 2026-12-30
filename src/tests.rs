@@ -198,6 +198,30 @@ fn malformed_xslt_is_error() {
 }
 
 #[test]
+fn an_error_does_not_quote_the_stylesheet_or_the_input() {
+    let p = XsltTransform::new("{}");
+    let sheet = |body: &str| {
+        format!(
+            "<xsl:stylesheet xmlns:xsl='http://www.w3.org/1999/XSL/Transform'>\
+             <xsl:template match='/'><a>in-the-text</a>{body}</xsl:template></xsl:stylesheet>"
+        )
+    };
+    for (stylesheet, input) in [
+        (format!("in-the-text{}", sheet("")), "<a/>"),
+        (sheet("<xsl:call-template name='in-the-text'/>"), "<a/>"),
+        (sheet("<xsl:value-of select='in-the-text('/>"), "<a/>"),
+        (sheet(""), "in-the-text<a>"),
+    ] {
+        match p.transform_result(&ctx(), &json!(input), &json!({"stylesheet": stylesheet})) {
+            TransformResult::Error { message } => {
+                assert!(!message.contains("in-the-text"), "{message}")
+            }
+            other => panic!("expected Error, got {other:?}"),
+        }
+    }
+}
+
+#[test]
 fn external_include_is_refused() {
     let p = XsltTransform::new("{}");
     let cfg = json!({

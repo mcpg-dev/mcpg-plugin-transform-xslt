@@ -221,38 +221,34 @@ fn to_json_pointer(path: &str) -> String {
 
 /// Parse `xml`, parse `stylesheet`, run the XSLT transform, serialize the
 /// result tree to a string per `method`. Bounded by `max_output_bytes` so an
-/// expanding stylesheet can't exhaust memory. Errors are operator-visible and
-/// carry no secret material.
+/// expanding stylesheet can't exhaust memory. The caller of a tool reads the
+/// errors, and the parser's own text quotes the document: it stays out.
 fn apply_xslt(
     stylesheet: &str,
     xml: &str,
     method: OutputMethod,
     max_output_bytes: usize,
 ) -> Result<String, String> {
-    let srcdoc =
-        parse_xml(xml).map_err(|e| format!("xslt: source XML parse error: {}", e.message))?;
-    let styledoc = parse_xml(stylesheet)
-        .map_err(|e| format!("xslt: stylesheet parse error: {}", e.message))?;
+    let srcdoc = parse_xml(xml).map_err(|_| "xslt: the input is not valid XML".to_owned())?;
+    let styledoc =
+        parse_xml(stylesheet).map_err(|_| "xslt: the stylesheet is not valid XML".to_owned())?;
 
     // External stylesheet inclusion/import and document() fetches are denied —
     // the plugin has no I/O, so an unresolved reference surfaces as a
     // transform error.
+    const NO_FETCH: &str = "external fetch not permitted";
+    let failure = |sentence: &str, e: XrustError| {
+        let own = e.message.contains(NO_FETCH).then_some(NO_FETCH);
+        format!("xslt: {}", own.unwrap_or(sentence))
+    };
     let mut ctxt = from_document(styledoc, None, parse_xml, |_| {
-        Err(XrustError::new(
-            ErrorKind::NotImplemented,
-            "external fetch not permitted",
-        ))
+        Err(XrustError::new(ErrorKind::NotImplemented, NO_FETCH))
     })
-    .map_err(|e| format!("xslt: stylesheet is not valid XSLT: {}", e.message))?;
+    .map_err(|e| failure("the stylesheet is not valid XSLT", e))?;
 
     let mut stctxt = StaticContextBuilder::new()
         .message(|_| Ok(()))
-        .external(|_| {
-            Err(XrustError::new(
-                ErrorKind::NotImplemented,
-                "external fetch not permitted",
-            ))
-        })
+        .external(|_| Err(XrustError::new(ErrorKind::NotImplemented, NO_FETCH)))
         .parser(|_| {
             Err(XrustError::new(
                 ErrorKind::NotImplemented,
@@ -267,7 +263,7 @@ fn apply_xslt(
 
     let seq = ctxt
         .evaluate(&mut stctxt)
-        .map_err(|e| format!("xslt: transform failed: {}", e.message))?;
+        .map_err(|e| failure("the stylesheet has no result for this input", e))?;
     // `text` emits the string value (text nodes concatenated, no markup); `xml`
     // and `html` both XML-serialize, as xrust has no HTML serializer.
     let out = match method {
